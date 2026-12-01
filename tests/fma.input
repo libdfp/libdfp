@@ -3,4 +3,185 @@
 # arg2 decimal
 # arg3 decimal
 # ret  decimal
+
+# Tests for the decimal fused multiply-add: fma (x, y, z) computes the exact
+# value of x*y+z and rounds that once to the destination precision.
+#
+# A trailing decimal32/64/128 restricts a case to one type; otherwise the
+# case runs for all three types.  The optional flags in the last column are
+# checked by libdfp-test.c.
+
+# Basic exact arithmetic.
+2 3 4 10
+2 3 -6 0
+-2 3 6 0
+-2 3 -6 -12
+-2 -3 4 10
+2 3 -5 1
+0 0 0 0
+1 1 0 1
+100 1000 -1 99999
+2.5 4 0 10
+
+# The product x*y overflows the format, but the exact x*y+z is representable.
+# The fused operation must not round (or overflow) the product before adding.
 DEC_MAX 2 -DEC_MAX DEC_MAX
+
+# Single rounding: (1+e)*(1-e)-1 == -e^2 exactly, although the product 1-e^2
+# is not representable.  Rounding the product before adding gives 0 instead.
+# The final result is exact, so the inexact flag must not be raised.
+1.000001 0.999999 -1.0 -1e-12 decimal32 NO_INEXACT_EXCEPTION
+1.000000000000001 0.999999999999999 -1.0 -1e-30 decimal64 NO_INEXACT_EXCEPTION
+1.000000000000000000000000000000001 0.999999999999999999999999999999999 -1.0 -1e-66 decimal128 NO_INEXACT_EXCEPTION
+
+# Single rounding again: (1+3e)^2-(1+6e) == 9e^2 exactly.
+1.000003 1.000003 -1.000006 9e-12 decimal32 NO_INEXACT_EXCEPTION
+1.000000000000003 1.000000000000003 -1.000000000000006 9e-30 decimal64 NO_INEXACT_EXCEPTION
+1.000000000000000000000000000000003 1.000000000000000000000000000000003 -1.000000000000000000000000000000006 9e-66 decimal128 NO_INEXACT_EXCEPTION
+
+# Rounding of an inexact product (x*y rounded once, then z==0).
+1.234567 1.234567 0 1.524156 decimal32
+1.234567890123456 1.234567890123456 0 1.524157875323882 decimal64
+1.234567890123456 1.234567890123456 0 1.524157875323881726870921383936 decimal128
+1.234567890123456789012345678901234 1.234567890123456789012345678901234 0 1.524157875323883675049535156256667 decimal128
+
+# Round to nearest, ties to even, around the precision boundary at 1.
+1.0 1.0 4.99e-7 1.000000 decimal32
+1.0 1.0 5e-7 1.000000 decimal32
+1.0 1.0 5.01e-7 1.000001 decimal32
+1.0 1.0 1.5e-6 1.000002 decimal32
+
+1.0 1.0 4.99e-16 1.000000000000000 decimal64
+1.0 1.0 5e-16 1.000000000000000 decimal64
+1.0 1.0 5.01e-16 1.000000000000001 decimal64
+1.0 1.0 1.5e-15 1.000000000000002 decimal64
+1.0 1.0 2.5e-15 1.000000000000002 decimal64
+
+1.0 1.0 4.99e-34 1.000000000000000000000000000000000 decimal128
+1.0 1.0 5e-34 1.000000000000000000000000000000000 decimal128
+1.0 1.0 5.01e-34 1.000000000000000000000000000000001 decimal128
+1.0 1.0 1.5e-33 1.000000000000000000000000000000002 decimal128
+
+# decimal32 must be rounded directly to 7 digits.  Computing the operation
+# in decimal64 and converting the result to decimal32 double-rounds: the
+# exact value 1.00000149999999999 is below the 1.0000015 tie, so the correct
+# result is 1.000001, while rounding to 16 digits first yields 1.0000015 and
+# then ties-to-even gives 1.000002.
+0.5 2.000003 -1e-17 1.000001 decimal32
+
+# Rounding modes.  fma must use the decimal rounding direction selected with
+# fe_dec_setround() and must leave that direction unchanged.  The exact
+# results sit just either side of a precision-boundary midpoint, so the
+# direction is observable in the result.
+
+# Round toward +infinity.
+1.0 1.0 4.99e-7 1.000001 decimal32 ROUND_UPWARD
+-1.0 1.0 -4.99e-7 -1.000000 decimal32 ROUND_UPWARD
+1.0 1.0 4.99e-16 1.000000000000001 decimal64 ROUND_UPWARD
+-1.0 1.0 -4.99e-16 -1.000000000000000 decimal64 ROUND_UPWARD
+1.0 1.0 4.99e-34 1.000000000000000000000000000000001 decimal128 ROUND_UPWARD
+-1.0 1.0 -4.99e-34 -1.000000000000000000000000000000000 decimal128 ROUND_UPWARD
+
+# Round toward -infinity.
+1.0 1.0 4.99e-7 1.000000 decimal32 ROUND_DOWNWARD
+-1.0 1.0 -4.99e-7 -1.000001 decimal32 ROUND_DOWNWARD
+1.0 1.0 4.99e-16 1.000000000000000 decimal64 ROUND_DOWNWARD
+-1.0 1.0 -4.99e-16 -1.000000000000001 decimal64 ROUND_DOWNWARD
+1.0 1.0 4.99e-34 1.000000000000000000000000000000000 decimal128 ROUND_DOWNWARD
+-1.0 1.0 -4.99e-34 -1.000000000000000000000000000000001 decimal128 ROUND_DOWNWARD
+
+# Round toward zero.  The exact results are above the midpoint, so this
+# differs from round-to-nearest (and from the directed modes).
+1.0 1.0 5.01e-7 1.000000 decimal32 ROUND_TOWARDZERO
+-1.0 1.0 -5.01e-7 -1.000000 decimal32 ROUND_TOWARDZERO
+1.0 1.0 5.01e-16 1.000000000000000 decimal64 ROUND_TOWARDZERO
+-1.0 1.0 -5.01e-16 -1.000000000000000 decimal64 ROUND_TOWARDZERO
+1.0 1.0 5.01e-34 1.000000000000000000000000000000000 decimal128 ROUND_TOWARDZERO
+-1.0 1.0 -5.01e-34 -1.000000000000000000000000000000000 decimal128 ROUND_TOWARDZERO
+
+# Round to nearest, ties to even.
+1.0 1.0 5e-7 1.000000 decimal32 ROUND_TONEAREST
+1.0 1.0 1.5e-6 1.000002 decimal32 ROUND_TONEAREST
+1.0 1.0 5e-16 1.000000000000000 decimal64 ROUND_TONEAREST
+1.0 1.0 1.5e-15 1.000000000000002 decimal64 ROUND_TONEAREST
+1.0 1.0 5e-34 1.000000000000000000000000000000000 decimal128 ROUND_TONEAREST
+1.0 1.0 1.5e-33 1.000000000000000000000000000000002 decimal128 ROUND_TONEAREST
+
+# Round to nearest, ties away from zero.
+1.0 1.0 5e-7 1.000001 decimal32 ROUND_TONEARESTFROMZERO
+-1.0 1.0 -5e-7 -1.000001 decimal32 ROUND_TONEARESTFROMZERO
+1.0 1.0 5e-16 1.000000000000001 decimal64 ROUND_TONEARESTFROMZERO
+-1.0 1.0 -5e-16 -1.000000000000001 decimal64 ROUND_TONEARESTFROMZERO
+1.0 1.0 5e-34 1.000000000000000000000000000000001 decimal128 ROUND_TONEARESTFROMZERO
+-1.0 1.0 -5e-34 -1.000000000000000000000000000000001 decimal128 ROUND_TONEARESTFROMZERO
+
+# Rounding of an inexact product also follows the current direction.
+1.234567 1.234567 0 1.524155 decimal32 ROUND_DOWNWARD
+1.234567 1.234567 0 1.524156 decimal32 ROUND_UPWARD
+1.234567890123456 1.234567890123456 0 1.524157875323881 decimal64 ROUND_DOWNWARD
+1.234567890123456 1.234567890123456 0 1.524157875323882 decimal64 ROUND_UPWARD
+1.234567890123456789012345678901234 1.234567890123456789012345678901234 0 1.524157875323883675049535156256666 decimal128 ROUND_DOWNWARD
+1.234567890123456789012345678901234 1.234567890123456789012345678901234 0 1.524157875323883675049535156256667 decimal128 ROUND_UPWARD
+
+# Preferred exponent of the result: min(exp(x)+exp(y), exp(z)).
+2.00 3.0 0.0 6.000 VERIFY_QUANTUM
+2.00 3.000 0.0 6.00000 VERIFY_QUANTUM
+1.0 2.0 3.0 5.00 VERIFY_QUANTUM
+1.0 1.0 2.00 3.00 VERIFY_QUANTUM
+2.50 4.0 0.0 10.000 VERIFY_QUANTUM
+
+# Signed zero results.  The sign of an exact zero sum follows the rules for
+# addition of zeros: same signs keep the sign, opposite signs give +0.
+-0.0 1.0 0.0 0.0
+-0.0 1.0 -0.0 -0.0
+0.0 -1.0 -0.0 -0.0
+0.0 -1.0 0.0 0.0
+-0.0 -1.0 0.0 0.0
+-0.0 0.0 -0.0 -0.0
+-1.0 0.0 -0.0 -0.0
+1.0 0.0 -0.0 0.0
+# Exact cancellation gives +0 in the default rounding mode.
+-2.0 3.0 6.0 0.0
+2.0 3.0 -6.0 0.0
+-2.0 -3.0 -6.0 0.0
+
+# Overflow to infinity.
+9.9e96 10 0 Inf decimal32
+9.9e384 10 0 Inf decimal64
+9.9e6144 10 0 Inf decimal128
+
+# Underflow to a signed zero.
+1e-101 0.1 0 0.0 decimal32
+-1e-101 0.1 -0.0 -0.0 decimal32
+1e-398 0.1 0 0.0 decimal64
+-1e-398 0.1 -0.0 -0.0 decimal64
+1e-6176 0.1 0 0.0 decimal128
+-1e-6176 0.1 -0.0 -0.0 decimal128
+
+# Exact subnormal results must not be flushed or rounded away.
+1e-101 5 0 5e-101 decimal32
+1e-398 5 0 5e-398 decimal64
+1e-6176 5 0 5e-6176 decimal128
+
+# Special values.  Note: the invalid exception raised for Inf*0 and
+# Inf-Inf is not asserted here because the BID decimal128 implementation
+# does not currently propagate it to the C fenv.
+Inf 0.0 1.0 NaN
+0.0 Inf 1.0 NaN
+Inf 1.0 -Inf NaN
+-Inf 1.0 Inf NaN
+Inf -1.0 Inf NaN
+-Inf -1.0 -Inf NaN
+Inf 1.0 Inf Inf
+Inf -1.0 -Inf -Inf
+-Inf 1.0 -Inf -Inf
+-Inf -1.0 Inf Inf
+NaN 1.0 2.0 NaN
+1.0 NaN 2.0 NaN
+1.0 2.0 NaN NaN
+NaN Inf 1.0 NaN
+Inf NaN 1.0 NaN
+# Signaling NaNs are quieted to a quiet NaN.
+sNaN 1.0 2.0 NaN
+1.0 sNaN 2.0 NaN
+1.0 2.0 sNaN NaN
