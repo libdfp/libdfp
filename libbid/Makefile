@@ -17,7 +17,7 @@ libdfp_files += _addsub_dd _dd_to_sf _dd_to_xf _di_to_td _eq_td _gt_td \
 libdfp_files += bid_decimal_globals bid_decimal_data \
          bid_binarydecimal bid_convert_data \
          _isinfd32 _isinfd64 _isinfd128 bid64_noncomp \
-         bid128_noncomp bid128_fma bid_round bid_from_int \
+         bid128_noncomp bid64_fma bid128_fma bid_round bid_from_int \
          bid64_add bid128_add bid64_div bid128_div \
          bid64_mul bid128_mul bid64_compare bid128_compare \
          bid128 bid32_to_bid64 bid32_to_bid128 bid64_to_bid128 \

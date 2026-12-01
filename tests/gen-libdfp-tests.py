@@ -12,6 +12,17 @@ cppcheckdict = {
     "ONLY_ON_8BYTE_LONG" : "(__SIZEOF_LONG__ == 8)"
     }
 
+# Decimal rounding modes which may be requested for an individual operation.
+# The keys are the tokens used in the .input files; the values are the
+# FE_DEC_* constants from <dfp/fenv.h> which are passed to fe_dec_setround().
+roundmodes = {
+    "ROUND_TONEAREST"         : "FE_DEC_TONEAREST",
+    "ROUND_TOWARDZERO"        : "FE_DEC_TOWARDZERO",
+    "ROUND_UPWARD"            : "FE_DEC_UPWARD",
+    "ROUND_DOWNWARD"          : "FE_DEC_DOWNWARD",
+    "ROUND_TONEARESTFROMZERO" : "FE_DEC_TONEARESTFROMZERO",
+    }
+
 # Decribes the evaluated function
 class Function:
   def __init__ (self):
@@ -44,6 +55,7 @@ class Operation:
     self.args = []
     self.ret = None
     self.extraflags = []
+    self.roundmode = None
     self.line = line
     self.cppchecks = []
 
@@ -277,7 +289,9 @@ def parse_file (filename):
     op.ret = fields[expected_args]
 
     for earg in extra_args:
-      if earg in cppcheckdict.keys():
+      if earg in roundmodes:
+        op.roundmode = roundmodes[earg]
+      elif earg in cppcheckdict.keys():
         op.cppchecks.append(cppcheckdict[earg])
       else:
         op.extraflags.append(earg)
@@ -341,6 +355,7 @@ def print_operations (func, operations):
     print ("  %s arg%i;" % (func.arg_type(i), i))
   print ("  %s e;" % func.ret_init_type())
   print ("  int extraflags;")
+  print ("  int roundmode;")
   print ("  int line;")
   print ("} operations_t;")
   print ("")
@@ -359,6 +374,7 @@ def print_operations (func, operations):
       line += ", "
     else:
       line += "NO_EXTRA_FLAG, "
+    line += "%s, " % (op.roundmode if op.roundmode else "-1")
     line += " %d }," % op.line
     print (line)
     if op.cppchecks:
@@ -399,7 +415,33 @@ def print_func_call(func):
     line += ", "
 
   line += "operations[i].e%s, operations[i].extraflags);" % func.ret_field()
+
+  # If the operation requests a decimal rounding mode, set it, check that it
+  # was applied, run the test, and check that the callee left it untouched.
+  print ("    {")
+  print ("      int __saved_round = fe_dec_getround ();")
+  print ("      if (operations[i].roundmode >= 0)")
+  print ("        {")
+  print ("          if (fe_dec_setround (operations[i].roundmode) != 0")
+  print ("              || fe_dec_getround () != operations[i].roundmode)")
+  print ("            {")
+  print ("              printf (\"Failure: %s: could not set decimal rounding mode\\n\",")
+  print ("                      operations[i].argname);")
+  print ("              ++noErrors;")
+  print ("            }")
+  print ("        }")
   print (line)
+  print ("      if (operations[i].roundmode >= 0)")
+  print ("        {")
+  print ("          if (fe_dec_getround () != operations[i].roundmode)")
+  print ("            {")
+  print ("              printf (\"Failure: %s: decimal rounding mode not preserved\\n\",")
+  print ("                      operations[i].argname);")
+  print ("              ++noErrors;")
+  print ("            }")
+  print ("          fe_dec_setround (__saved_round);")
+  print ("        }")
+  print ("    }")
 
   print ("  }")
   print ("  scaffold_teardown ();")

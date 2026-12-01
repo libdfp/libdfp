@@ -36,10 +36,33 @@
 #define VERIFY_QUANTUM			0x100000
 
 
+/* Return the decimal rounding mode currently in effect, as a name suitable
+   for including in test output.  */
+static const char *
+dfp_round_mode_name (void)
+{
+  switch (fe_dec_getround ())
+    {
+    case FE_DEC_TONEAREST:
+      return "nearest";
+    case FE_DEC_TOWARDZERO:
+      return "toward zero";
+    case FE_DEC_UPWARD:
+      return "upward";
+    case FE_DEC_DOWNWARD:
+      return "downward";
+    case FE_DEC_TONEARESTFROMZERO:
+      return "nearest, ties away from zero";
+    default:
+      return "unknown";
+    }
+}
+
 /* Common setup for an individual test.  */
 #define COMMON_TEST_SETUP(FUNC_NAME, ARG_STR)                           \
   char *test_name;                                                      \
-  if (asprintf (&test_name, "%s (%s)", #FUNC_NAME, (ARG_STR)) == -1)    \
+  if (asprintf (&test_name, "%s (%s) [rounding: %s]", #FUNC_NAME,       \
+		(ARG_STR), dfp_round_mode_name ()) == -1)               \
     abort ();								\
   feclearexcept (FE_ALL_EXCEPT);					\
   errno = 0;
