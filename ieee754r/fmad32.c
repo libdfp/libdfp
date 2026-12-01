@@ -39,6 +39,28 @@
 #define FUNCTION_NAME fma
 
 #include <dfpmacro.h>
+#include <dfpfenv_private.h>
+
+static enum rounding
+__fe_dec_getround_decnumber(void)
+{
+  switch (__fe_dec_getround())
+    {
+      case FE_DEC_TONEAREST: return DEC_ROUND_HALF_EVEN;
+      case FE_DEC_TOWARDZERO: return DEC_ROUND_DOWN;
+      case FE_DEC_UPWARD: return DEC_ROUND_CEILING;
+      case FE_DEC_DOWNWARD: return DEC_ROUND_FLOOR;
+      case FE_DEC_TONEARESTFROMZERO: return DEC_ROUND_HALF_UP;
+
+      /* These magic number rounding modes are supported on hard-dfp.  */
+      case 5: return DEC_ROUND_HALF_DOWN;
+      case 6: return DEC_ROUND_UP;
+      case 7: return DEC_ROUND_05UP;
+
+      /* This shouldn't be reachable in any normal circumstances.  */
+      default: return DEC_ROUND_HALF_EVEN;
+    }
+}
 
 DEC_TYPE
 INTERNAL_FUNCTION_NAME (DEC_TYPE x, DEC_TYPE y, DEC_TYPE z)
@@ -55,6 +77,8 @@ INTERNAL_FUNCTION_NAME (DEC_TYPE x, DEC_TYPE y, DEC_TYPE z)
   FUNC_CONVERT_TO_DN (&z, &dn_z);
 
   decContextDefault (&context, DEFAULT_CONTEXT);
+  context.round = __fe_dec_getround_decnumber();
+
   decNumberFMA (&dn_result, &dn_x, &dn_y, &dn_z, &context);
 
   if (context.status != 0)
