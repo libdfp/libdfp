@@ -546,21 +546,21 @@ __printf_dfp (FILE *fp,
 	     * this instance.  If prec is set it'll hit the next instance.  This
 	     * is because the DFP spec requires this to be run after rounding
 	     * when prec < input_prec.  */
-	    if (prec < 0 || prec >= input_prec)
-	    {
-	      /* Per the DFP specification (s,c,q), c == digits, q = exp, s ==
-	       * is_neg.  */
-	      if (exp >= -(nd+5) && exp <= 0)
-	        {
-	          prec = -exp;
-	          spec = 'f';
-	        }
-	      else
-	        {
-	          prec = nd - 1;
-	          spec = 'e';
-	          input_prec = nd - 1;
-	        }
+	    if (prec <= 0 || prec >= input_prec)
+	      {
+	        /* Per the DFP specification (s,c,q), c == digits, q = exp, s ==
+	         * is_neg.  */
+	        if (exp >= -(nd+5) && exp <= 0)
+	          {
+	            prec = -exp;
+	            spec = 'f';
+	          }
+	        else
+	          {
+	            prec = nd - 1;
+	            spec = 'e';
+	            input_prec = nd - 1;
+	          }
 	      }
 	    break;
 	  }
