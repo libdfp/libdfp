@@ -612,7 +612,7 @@ __printf_dfp (FILE *fp,
    * existing method would be faster.  */
   if (prec < input_prec)
     {
-      int index, roundmode = 0;
+      int index, roundmode = FE_DEC_TONEAREST;
       char rounddigit = '4';
 
       if (spec == 'f')
@@ -630,22 +630,25 @@ __printf_dfp (FILE *fp,
 
       /* FIXME: we should check rounding mode for %a */
       if (__printf_dfp_getround_callback)
-        {
-          roundmode = (*__printf_dfp_getround_callback)();
+        roundmode = (*__printf_dfp_getround_callback)();
 
-	  switch (roundmode)
-	    {
-	      case FE_DEC_TONEAREST: rounddigit = '4'; break;
-	      case FE_DEC_TOWARDZERO: rounddigit = '9'; break;
-	      case FE_DEC_UPWARD: rounddigit = (is_neg ? '9' : '0'-1); break;
-	      case FE_DEC_DOWNWARD: rounddigit = (is_neg ? '0'-1 : '9'); break;
-	      case FE_DEC_TONEARESTFROMZERO: rounddigit = '4'; break;
-	      case 5: rounddigit = '4'; break; /* nearest, ties toward zero */
-	      case 6: rounddigit = '0'-1; break; /* away from zero */
-	      case 7: rounddigit = '4'; break; /* round for shorter precision */
-	      default: rounddigit = '4'; break;
-	    }
-	}
+      /* Non-standard rounding modes are not supported, fallback to default. */
+      if (roundmode >= 5)
+	roundmode = FE_DEC_TONEAREST;
+
+      switch (roundmode)
+        {
+	  /* Tie to even and Tie away from zero. */
+          case FE_DEC_TONEAREST: rounddigit = '4'; break;
+          case FE_DEC_TONEARESTFROMZERO: rounddigit = '4'; break;
+
+	  /* Truncate or round up depending on sign. */
+          case FE_DEC_UPWARD: rounddigit = (is_neg ? '9' : '0'-1); break;
+          case FE_DEC_DOWNWARD: rounddigit = (is_neg ? '0'-1 : '9'); break;
+
+	  /* Truncation. */
+          case FE_DEC_TOWARDZERO: rounddigit = '9'; break;
+        }
 
       /* If this is true then the requested precision is smaller than the
       * default and rounding is required.  If 'exp' was sufficiently negative
@@ -666,10 +669,8 @@ __printf_dfp (FILE *fp,
 		}
 	      if (roundmode == FE_DEC_TONEAREST && trailzero &&
 	        (digits[index-1] & 1) == 0) break;
-	      if (roundmode == FE_DEC_UPWARD && !trailzero) break;
-	      if (roundmode == FE_DEC_DOWNWARD && !trailzero) break;
-	      if (roundmode == 5 && trailzero) break;
-	      if (roundmode == 6 && trailzero) break;
+	      if (roundmode == FE_DEC_UPWARD && trailzero) break;
+	      if (roundmode == FE_DEC_DOWNWARD && trailzero) break;
 	  }
 
 	while (digits[--index] == '9')

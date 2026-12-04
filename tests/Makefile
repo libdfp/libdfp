@@ -1,4 +1,4 @@
-libdfp_c_tests = test-printf test-printf-locale \
+libdfp_c_tests = test-printf test-printf-rounding test-printf-locale \
 		 test-amort test-decode test-inexact-exception \
 		 test-strtod test-strtod-locale test-cast-to-overflow \
 		 test-numdigits test-get_digits \
