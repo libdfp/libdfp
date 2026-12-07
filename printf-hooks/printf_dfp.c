@@ -33,6 +33,7 @@
  * definitions when dfp/wchar.h uses #include_next <wchar.h>.  */
 #include <wchar.h>
 #include <stdio.h>
+#include <stdbool.h>
 
 #include <string.h>
 #include <stdlib.h>
@@ -590,15 +591,13 @@ __printf_dfp (FILE *fp,
 	case 'f':
 	  if (is_zero)
             exp = 0;
-	  if (exp < 0 && (-exp) > default_prec)
-	    /*  00123456E-7 has an input_prec of 7. */
-	    input_prec = (-exp);
+
+	  /* The input precision is number of decimal digits the input
+	   * value contains. */
+	  if (exp >= 0)
+	    input_prec = 0;
 	  else
-	    /*  01234567E-6 has an input_prec of 6. */
-	    /*  00000190E6 has an input_prec of 6. */
-	    /*  00000123E1 has an input_prec of 6.  */
-	    /*  00000123E0 has an input_prec of 6.  */
-	    input_prec = default_prec;
+	    input_prec = -exp;
 	  break;
     }
 
@@ -614,6 +613,7 @@ __printf_dfp (FILE *fp,
     {
       int index, roundmode = FE_DEC_TONEAREST;
       char rounddigit = '4';
+      bool handle_tiny = false;
 
       if (spec == 'f')
 	/* This may force index to negative, in which case we ignore it at a
@@ -643,8 +643,14 @@ __printf_dfp (FILE *fp,
           case FE_DEC_TONEARESTFROMZERO: rounddigit = '4'; break;
 
 	  /* Truncate or round up depending on sign. */
-          case FE_DEC_UPWARD: rounddigit = (is_neg ? '9' : '0'-1); break;
-          case FE_DEC_DOWNWARD: rounddigit = (is_neg ? '0'-1 : '9'); break;
+          case FE_DEC_UPWARD:
+	    rounddigit = (is_neg ? '9' : '0'-1);
+	    handle_tiny = true;
+	    break;
+          case FE_DEC_DOWNWARD:
+	    rounddigit = (is_neg ? '0'-1 : '9');
+	    handle_tiny = true;
+	    break;
 
 	  /* Truncation. */
           case FE_DEC_TOWARDZERO: rounddigit = '9'; break;
@@ -676,12 +682,26 @@ __printf_dfp (FILE *fp,
 	while (digits[--index] == '9')
 	  digits[index] = '0';
 	digits[index]++;
+	/* Readjust start and number of digits based on rounding. */
 	if (index < n)
 	  {
-	    n--;
-	    nd++;
+	    nd += n - index;
+	    n -= n - index;
 	  }
       } while (0);
+    else if (index <= 0 && handle_tiny && !is_zero)
+      {
+	/* An edge case of the 'f' presentation whereby the value is smaller than
+	 * the smallest representable value, and may round to a non-zero value. */
+	if ((is_neg && roundmode == FE_DEC_DOWNWARD) ||
+	    (!is_neg && roundmode == FE_DEC_UPWARD))
+	  {
+	    n = 0;
+	    nd = 1;
+	    exp = -prec;
+	    digits[0] = '1';
+	  }
+      }
     } /* Done rounding.  */
 
   /* If spec == 'g', determine which presentation format to use now
