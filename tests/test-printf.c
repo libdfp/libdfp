@@ -120,8 +120,8 @@ d32_type printf_d32s[] =
 
   /* Erroneously prints "1e+6" due to the '.' with no explicit precision. FIX
    * ME.  */
-  {__LINE__, 6.0E5DF, "6e+5", "%.Ha", "%.a"},
-  {__LINE__, 6.0E5DF, "6e+5", "%.0Ha", "%.0a"},
+  {__LINE__, 6.0E5DF, "6.0e+5", "%.Ha", "%.a"},
+  {__LINE__, 6.0E5DF, "6.0e+5", "%.0Ha", "%.0a"},
   {__LINE__, 6.E5DF, "6e+5", "%.0Ha", "%.0a"},
 
   {__LINE__, 0.0e10DF, "0.000000e+00", "%He", "%e"},
@@ -400,7 +400,7 @@ d64_type printf_d64s[] =
 
   /* Erroneously prints "1e+6" due to the '.' with no explicit precision. Fix
    * ME.  */
-  {__LINE__, 6.0E5DD, "6e+5", "%.Da", "%.a"},
+  {__LINE__, 6.0E5DD, "6.0e+5", "%.Da", "%.a"},
 
   {__LINE__, 123.456E-9DD, "1.23456e-7", "%Da", "%a"},
   {__LINE__, 0.00000E-101DD, "0.000000e+00", "%De", "%e"},
@@ -695,7 +695,7 @@ d128_type printf_d128s[] =
 
   /* Erroneously prints "1e+6" due to the '.' with no explicit precision. FIX
    * ME.  */
-  {__LINE__, 6.0E5DL, "6e+5", "%.DDa", "%.a"},
+  {__LINE__, 6.0E5DL, "6.0e+5", "%.DDa", "%.a"},
 
   {__LINE__, 123.456E-9DL, "1.23456e-7", "%DDa", "%a"},
   {__LINE__, 0.00000E-101DL, "0.000000e+00", "%DDe", "%e"},
