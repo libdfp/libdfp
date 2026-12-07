@@ -33,6 +33,7 @@
  * definitions when dfp/wchar.h uses #include_next <wchar.h>.  */
 #include <wchar.h>
 #include <stdio.h>
+#include <stdbool.h>
 
 #include <string.h>
 #include <stdlib.h>
@@ -546,21 +547,21 @@ __printf_dfp (FILE *fp,
 	     * this instance.  If prec is set it'll hit the next instance.  This
 	     * is because the DFP spec requires this to be run after rounding
 	     * when prec < input_prec.  */
-	    if (prec < 0 || prec >= input_prec)
-	    {
-	      /* Per the DFP specification (s,c,q), c == digits, q = exp, s ==
-	       * is_neg.  */
-	      if (exp >= -(nd+5) && exp <= 0)
-	        {
-	          prec = -exp;
-	          spec = 'f';
-	        }
-	      else
-	        {
-	          prec = nd - 1;
-	          spec = 'e';
-	          input_prec = nd - 1;
-	        }
+	    if (prec <= 0 || prec >= input_prec)
+	      {
+	        /* Per the DFP specification (s,c,q), c == digits, q = exp, s ==
+	         * is_neg.  */
+	        if (exp >= -(nd+5) && exp <= 0)
+	          {
+	            prec = -exp;
+	            spec = 'f';
+	          }
+	        else
+	          {
+	            prec = nd - 1;
+	            spec = 'e';
+	            input_prec = nd - 1;
+	          }
 	      }
 	    break;
 	  }
@@ -590,15 +591,13 @@ __printf_dfp (FILE *fp,
 	case 'f':
 	  if (is_zero)
             exp = 0;
-	  if (exp < 0 && (-exp) > default_prec)
-	    /*  00123456E-7 has an input_prec of 7. */
-	    input_prec = (-exp);
+
+	  /* The input precision is number of decimal digits the input
+	   * value contains. */
+	  if (exp >= 0)
+	    input_prec = 0;
 	  else
-	    /*  01234567E-6 has an input_prec of 6. */
-	    /*  00000190E6 has an input_prec of 6. */
-	    /*  00000123E1 has an input_prec of 6.  */
-	    /*  00000123E0 has an input_prec of 6.  */
-	    input_prec = default_prec;
+	    input_prec = -exp;
 	  break;
     }
 
@@ -612,8 +611,9 @@ __printf_dfp (FILE *fp,
    * existing method would be faster.  */
   if (prec < input_prec)
     {
-      int index, roundmode = 0;
+      int index, roundmode = FE_DEC_TONEAREST;
       char rounddigit = '4';
+      bool handle_tiny = false;
 
       if (spec == 'f')
 	/* This may force index to negative, in which case we ignore it at a
@@ -630,22 +630,31 @@ __printf_dfp (FILE *fp,
 
       /* FIXME: we should check rounding mode for %a */
       if (__printf_dfp_getround_callback)
-        {
-          roundmode = (*__printf_dfp_getround_callback)();
+        roundmode = (*__printf_dfp_getround_callback)();
 
-	  switch (roundmode)
-	    {
-	      case FE_DEC_TONEAREST: rounddigit = '4'; break;
-	      case FE_DEC_TOWARDZERO: rounddigit = '9'; break;
-	      case FE_DEC_UPWARD: rounddigit = (is_neg ? '9' : '0'-1); break;
-	      case FE_DEC_DOWNWARD: rounddigit = (is_neg ? '0'-1 : '9'); break;
-	      case FE_DEC_TONEARESTFROMZERO: rounddigit = '4'; break;
-	      case 5: rounddigit = '4'; break; /* nearest, ties toward zero */
-	      case 6: rounddigit = '0'-1; break; /* away from zero */
-	      case 7: rounddigit = '4'; break; /* round for shorter precision */
-	      default: rounddigit = '4'; break;
-	    }
-	}
+      /* Non-standard rounding modes are not supported, fallback to default. */
+      if (roundmode >= 5)
+	roundmode = FE_DEC_TONEAREST;
+
+      switch (roundmode)
+        {
+	  /* Tie to even and Tie away from zero. */
+          case FE_DEC_TONEAREST: rounddigit = '4'; break;
+          case FE_DEC_TONEARESTFROMZERO: rounddigit = '4'; break;
+
+	  /* Truncate or round up depending on sign. */
+          case FE_DEC_UPWARD:
+	    rounddigit = (is_neg ? '9' : '0'-1);
+	    handle_tiny = true;
+	    break;
+          case FE_DEC_DOWNWARD:
+	    rounddigit = (is_neg ? '0'-1 : '9');
+	    handle_tiny = true;
+	    break;
+
+	  /* Truncation. */
+          case FE_DEC_TOWARDZERO: rounddigit = '9'; break;
+        }
 
       /* If this is true then the requested precision is smaller than the
       * default and rounding is required.  If 'exp' was sufficiently negative
@@ -666,21 +675,33 @@ __printf_dfp (FILE *fp,
 		}
 	      if (roundmode == FE_DEC_TONEAREST && trailzero &&
 	        (digits[index-1] & 1) == 0) break;
-	      if (roundmode == FE_DEC_UPWARD && !trailzero) break;
-	      if (roundmode == FE_DEC_DOWNWARD && !trailzero) break;
-	      if (roundmode == 5 && trailzero) break;
-	      if (roundmode == 6 && trailzero) break;
+	      if (roundmode == FE_DEC_UPWARD && trailzero) break;
+	      if (roundmode == FE_DEC_DOWNWARD && trailzero) break;
 	  }
 
 	while (digits[--index] == '9')
 	  digits[index] = '0';
 	digits[index]++;
+	/* Readjust start and number of digits based on rounding. */
 	if (index < n)
 	  {
-	    n--;
-	    nd++;
+	    nd += n - index;
+	    n -= n - index;
 	  }
       } while (0);
+    else if (index <= 0 && handle_tiny && !is_zero)
+      {
+	/* An edge case of the 'f' presentation whereby the value is smaller than
+	 * the smallest representable value, and may round to a non-zero value. */
+	if ((is_neg && roundmode == FE_DEC_DOWNWARD) ||
+	    (!is_neg && roundmode == FE_DEC_UPWARD))
+	  {
+	    n = 0;
+	    nd = 1;
+	    exp = -prec;
+	    digits[0] = '1';
+	  }
+      }
     } /* Done rounding.  */
 
   /* If spec == 'g', determine which presentation format to use now
